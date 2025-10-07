@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Visualizer Pro</title>
+    
+    <!-- CDN for Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- CDNs for Charting and Parsing Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        /* --- Custom Styles for Glassmorphism and Animations --- */
+        body {
+            background: linear-gradient(135deg, #1f2937, #111827, #374151);
+            background-size: 400% 400%;
+            animation: gradientBG 15s ease infinite;
+        }
+
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px); /* For Safari */
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .upload-zone.dragover {
+            border-color: #34d399; /* emerald-400 */
+            transform: scale(1.02);
+        }
+
+        /* --- Animation for dashboard appearance --- */
+        #dashboard {
+            transition: opacity 0.8s ease-in-out, transform 0.8s ease-in-out;
+        }
+        
+        #dashboard.hidden {
+            opacity: 0;
+            transform: translateY(20px);
+            pointer-events: none;
+        }
+        
+        #upload-container.hidden {
+            opacity: 0;
+            transform: scale(0.95);
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="text-gray-200 font-sans flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-7xl mx-auto">
+        <!-- Uploader Section -->
+        <div id="upload-container" class="w-full transition-all duration-500 ease-in-out">
+            <h1 class="text-4xl md:text-5xl font-bold text-center mb-4 text-white">Data Visualizer Pro</h1>
+            <p class="text-center text-lg text-gray-400 mb-8">Instantly visualize your data. No uploads, 100% in your browser.</p>
+            
+            <div id="upload-zone" class="glass-card rounded-2xl w-full max-w-3xl mx-auto p-8 md:p-12 text-center cursor-pointer border-2 border-dashed border-gray-500 hover:border-emerald-400 transition-all duration-300">
+                <input type="file" id="file-input" class="hidden" accept=".csv, .xlsx">
+                <svg class="mx-auto h-16 w-16 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                    <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <p class="mt-4 text-lg font-semibold">Drag & Drop a file here</p>
+                <p class="text-sm text-gray-400">or click to select</p>
+                <p class="mt-2 text-xs text-gray-500">Supports .CSV and .XLSX files</p>
+            </div>
+            <div id="loading-indicator" class="hidden text-center mt-4 text-emerald-400">
+                <svg class="animate-spin h-8 w-8 mx-auto text-emerald-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <p class="mt-2">Processing data and generating charts...</p>
+            </div>
+            <div id="error-message" class="text-center text-red-400 mt-4 font-medium"></div>
+        </div>
+
+        <!-- Dashboard Section -->
+        <div id="dashboard" class="hidden w-full">
+            <h2 id="dashboard-title" class="text-3xl font-bold text-center mb-8 text-white"></h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- Chart 2: Doughnut Chart -->
+                <div class="glass-card rounded-2xl p-6">
+                    <canvas id="doughnutChart"></canvas>
+                </div>
+                <!-- Chart 3: Bar Chart -->
+                <div class="glass-card rounded-2xl p-6">
+                    <canvas id="barChart"></canvas>
+                </div>
+                <!-- Chart 4: Radar Chart -->
+                <div class="glass-card rounded-2xl p-6">
+                    <canvas id="radarChart"></canvas>
+                </div>
+                <!-- Chart 5: Scatter Plot -->
+                <div class="glass-card rounded-2xl p-6">
+                    <canvas id="scatterPlot"></canvas>
+                </div>
+                <!-- New Chart: Simple Bar Chart -->
+                <div class="glass-card rounded-2xl p-6">
+                    <canvas id="simpleBarChart"></canvas>
+                </div>
+            </div>
+             <div class="text-center mt-8">
+                <button id="reset-button" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-6 rounded-lg transition-colors">
+                    Visualize Another File
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script>
+// --- Constants ---
+const MAX_CHART_POINTS = 5000; // Max data points for line/scatter charts before sampling
+
+document.addEventListener('DOMContentLoaded', () => {
+    // --- DOM Element References ---
+    const uploadContainer = document.getElementById('upload-container');
+    const uploadZone = document.getElementById('upload-zone');
+    const fileInput = document.getElementById('file-input');
+    const errorMessage = document.getElementById('error-message');
+    const dashboard = document.getElementById('dashboard');
+    const dashboardTitle = document.getElementById('dashboard-title');
+    const resetButton = document.getElementById('reset-button');
+    const loadingIndicator = document.getElementById('loading-indicator');
+
+    let charts = {}; // To hold chart instances for later destruction
+
+    // --- Event Listeners ---
+    uploadZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+    // Drag and Drop Listeners
+    uploadZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('dragover');
+    });
+    uploadZone.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('dragover');
+    });
+    uploadZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('dragover');
+        const file = e.dataTransfer.files[0];
+        handleFile(file);
+    });
+    
+    resetButton.addEventListener('click', resetView);
+
+    // --- UI State Functions ---
+    function showLoading() {
+        loadingIndicator.classList.remove('hidden');
+        errorMessage.textContent = ''; // Clear any previous errors
+    }
+
+    function hideLoading() {
+        loadingIndicator.classList.add('hidden');
+    }
+
+    // --- Main File Handling Logic ---
+    function handleFile(file) {
+        if (!file) return;
+        errorMessage.textContent = '';
+        showLoading();
+
+        const fileExtension = file.name.split('.').pop().toLowerCase();
+
+        if (fileExtension === 'csv') {
+            parseCsv(file);
+        } else if (fileExtension === 'xlsx') {
+            parseXlsx(file);
+        } else {
+            errorMessage.textContent = 'Unsupported file type. Please use .csv or .xlsx.';
+            hideLoading();
+        }
+    }
+
+    function parseCsv(file) {
+        Papa.parse(file, {
+            header: true,
+            dynamicTyping: true,
+            skipEmptyLines: true,
+            complete: (results) => {
+                if (results.errors.length) {
+                    errorMessage.textContent = 'Error parsing CSV file. Please check the format.';
+                    console.error('CSV Parsing Errors:', results.errors);
+                } else {
+                    processData(results.data, file.name);
+                }
+                hideLoading();
+            },
+            error: (err) => {
+                errorMessage.textContent = 'A critical error occurred while parsing the file.';
+                console.error(err);
+                hideLoading();
+            }
+        });
+    }
+
+    function parseXlsx(file) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const sheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[sheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                
+                // Convert array of arrays to array of objects
+                const headers = jsonData[0];
+                const rows = jsonData.slice(1);
+                const formattedData = rows.map(row => {
+                    let obj = {};
+                    headers.forEach((header, i) => {
+                        let value = row[i];
+                        // Attempt to convert to number if it looks like one and isn't just whitespace
+                        if (typeof value === 'string' && !isNaN(Number(value)) && value.trim() !== '') {
+                            obj[header] = Number(value);
+                        } else {
+                            obj[header] = value;
+                        }
+                    });
+                    return obj;
+                });
+
+                processData(formattedData, file.name);
+            } catch (err) {
+                errorMessage.textContent = 'Error reading or processing .xlsx file.';
+                console.error(err);
+            }
+            hideLoading();
+        };
+        reader.onerror = (err) => {
+            errorMessage.textContent = 'Could not read the file.';
+            console.error(err);
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    // --- Data Processing and Column Analysis ---
+    function processData(data, fileName) {
+        if (!data || data.length === 0) {
+            errorMessage.textContent = 'The file appears to be empty.';
+            hideLoading();
+            return;
+        }
+
+        const headers = Object.keys(data[0]);
+        const analysis = analyzeColumns(data, headers);
+
+        // --- Transition UI ---
+        uploadContainer.classList.add('hidden');
+        dashboard.classList.remove('hidden');
+        dashboardTitle.textContent = `Dashboard for ${fileName}`;
+
+        // --- Generate Charts ---
+        destroyCharts(); // Clear previous charts if any
+        createDoughnutChart(data, analysis);
+        createBarChart(data, analysis);
+        createRadarChart(data, analysis);
+        createScatterPlot(data, analysis);
+        createSimpleBarChart(data, analysis);
+        hideLoading();
+    }
+    
+    function analyzeColumns(data, headers) {
+        const analysis = {
+            date: null,
+            numeric: [],
+            categorical: []
+        };
+        const sample = data.slice(0, 20); // Analyze a slightly larger sample for better type inference
+
+        headers.forEach(header => {
+            const isNumeric = sample.every(row => row[header] === null || typeof row[header] === 'number');
+            const isDate = !isNumeric && sample.some(row => row[header] && !isNaN(Date.parse(row[header])));
+            
+            if (isDate && !analysis.date) { // Take the first date-like column
+                analysis.date = header;
+            } else if (isNumeric) {
+                analysis.numeric.push(header);
+            } else {
+                analysis.categorical.push(header);
+            }
+        });
+        
+        // Fallback if no specific types found
+        if (analysis.categorical.length === 0 && headers.length > 0) analysis.categorical.push(headers[0]);
+        if (analysis.numeric.length === 0 && headers.length > 1) analysis.numeric.push(headers[1]);
+        
+        return analysis;
+    }
+
+    // --- Chart Creation Functions ---
+    
+    // Global chart options
+    Chart.defaults.color = 'rgba(255, 255, 255, 0.7)';
+    Chart.defaults.borderColor = 'rgba(255, 255, 255, 0.2)';
+    Chart.defaults.plugins.legend.position = 'bottom';
+    Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+    Chart.defaults.plugins.tooltip.titleFont.size = 14;
+    Chart.defaults.plugins.tooltip.bodyFont.size = 12;
+    Chart.defaults.animation = {
+        duration: 1000,
+        easing: 'easeOutQuart'
+    };
+
+    function createDoughnutChart(data, analysis) {
+        const ctx = document.getElementById('doughnutChart').getContext('2d');
+        let config = getPlaceholderConfig('Doughnut Chart');
+
+        if (analysis.categorical.length > 0) {
+            const catCol = analysis.categorical[0];
+            const counts = data.reduce((acc, row) => {
+                const key = row[catCol] || 'N/A';
+                acc[key] = (acc[key] || 0) + 1;
+                return acc;
+            }, {});
+
+            // Get top 7 categories + "Other"
+            const sortedCounts = Object.entries(counts).sort(([,a],[,b]) => b-a);
+            const top7 = sortedCounts.slice(0, 7);
+            const otherCount = sortedCounts.slice(7).reduce((sum, [,count]) => sum + count, 0);
+            if (otherCount > 0) top7.push(['Other', otherCount]);
+
+            config = {
+                type: 'doughnut',
+                data: {
+                    labels: top7.map(item => item[0]),
+                    datasets: [{
+                        label: 'Count',
+                        data: top7.map(item => item[1]),
+                        backgroundColor: ['#34d399', '#60a5fa', '#f87171', '#fbbf24', '#a78bfa', '#f472b6', '#c084fc'],
+                        hoverOffset: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: `Distribution of ${catCol}`, font: { size: 18 } } }
+                }
+            };
+        } else {
+            config.options.plugins.title.text = 'Doughnut Chart (Requires a categorical column)';
+        }
+        charts.doughnut = new Chart(ctx, config);
+    }
+
+    function createBarChart(data, analysis) {
+        const ctx = document.getElementById('barChart').getContext('2d');
+        let config = getPlaceholderConfig('Bar Chart');
+
+        if (analysis.categorical.length > 0 && analysis.numeric.length > 0) {
+            const catCol = analysis.categorical[0];
+            const numCol = analysis.numeric[0];
+            
+            // Aggregate data: average numeric value per category
+            const aggregated = data.reduce((acc, row) => {
+                const key = row[catCol] || 'N/A';
+                if (!acc[key]) acc[key] = { sum: 0, count: 0 };
+                acc[key].sum += row[numCol] || 0;
+                acc[key].count++;
+                return acc;
+            }, {});
+
+            const chartData = Object.entries(aggregated).map(([key, val]) => ({
+                category: key,
+                average: val.sum / val.count
+            })).slice(0, 15); // Limit to 15 categories for readability
+
+            config = {
+                type: 'bar',
+                data: {
+                    labels: chartData.map(d => d.category),
+                    datasets: [{
+                        label: `Average ${numCol}`,
+                        data: chartData.map(d => d.average),
+                        backgroundColor: 'rgba(96, 165, 250, 0.6)', // blue-400
+                        borderColor: '#60a5fa',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'y', // Horizontal bar chart
+                    plugins: { title: { display: true, text: `Avg. ${numCol} by ${catCol}`, font: { size: 18 } } },
+                    scales: { x: { beginAtZero: true } }
+                }
+            };
+        } else {
+            config.options.plugins.title.text = 'Bar Chart (Requires categorical and numeric columns)';
+        }
+        charts.bar = new Chart(ctx, config);
+    }
+
+    function createRadarChart(data, analysis) {
+        const ctx = document.getElementById('radarChart').getContext('2d');
+        let config = getPlaceholderConfig('Radar Chart');
+
+        if (analysis.numeric.length >= 3) {
+            const numericCols = analysis.numeric.slice(0, 7); // Use 3 to 7 numeric columns
+            const dataSample = data.slice(0, 5); // Compare first 5 rows
+
+            config = {
+                type: 'radar',
+                data: {
+                    labels: numericCols,
+                    datasets: dataSample.map((row, index) => ({
+                        label: `Row ${index + 1}`,
+                        data: numericCols.map(col => row[col]),
+                        fill: true,
+                        backgroundColor: `rgba(${96 + index*30}, ${165 - index*20}, ${250 - index*10}, 0.2)`,
+                        borderColor: `rgb(${96 + index*30}, ${165 - index*20}, ${250 - index*10})`,
+                        pointBackgroundColor: `rgb(${96 + index*30}, ${165 - index*20}, ${250 - index*10})`,
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: 'Comparison of First 5 Rows', font: { size: 18 } } },
+                    scales: { r: { pointLabels: { font: { size: 10 } } } }
+                }
+            };
+        } else {
+            config.options.plugins.title.text = 'Radar Chart (Requires at least 3 numeric columns)';
+        }
+        charts.radar = new Chart(ctx, config);
+    }
+
+    function createScatterPlot(data, analysis) {
+        const ctx = document.getElementById('scatterPlot').getContext('2d');
+        let config = getPlaceholderConfig('Scatter Plot');
+
+        if (analysis.numeric.length >= 2) {
+            const numCol1 = analysis.numeric[0];
+            const numCol2 = analysis.numeric[1];
+
+            let displayData = data;
+            let samplingMessage = '';
+            if (data.length > MAX_CHART_POINTS) {
+                const step = Math.ceil(data.length / MAX_CHART_POINTS);
+                displayData = data.filter((_, i) => i % step === 0);
+                samplingMessage = ` (sampled to ${displayData.length} points)`;
+            }
+
+            config = {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: `${numCol2} vs. ${numCol1}${samplingMessage}`,
+                        data: displayData.map(row => ({ x: row[numCol1], y: row[numCol2] })),
+                        backgroundColor: 'rgba(248, 113, 113, 0.7)' // red-400
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: `Relationship: ${numCol1} vs. ${numCol2}`, font: { size: 18 } } },
+                    scales: {
+                        x: { type: 'linear', position: 'bottom', title: { display: true, text: numCol1 } },
+                        y: { title: { display: true, text: numCol2 } }
+                    }
+                }
+            };
+        } else {
+            config.options.plugins.title.text = 'Scatter Plot (Requires at least 2 numeric columns)';
+        }
+        charts.scatter = new Chart(ctx, config);
+    }
+    
+    function createSimpleBarChart(data, analysis) {
+        const ctx = document.getElementById('simpleBarChart').getContext('2d');
+        let config = getPlaceholderConfig('Simple Bar Chart');
+
+        if (analysis.categorical.length > 0) {
+            const catCol = analysis.categorical[0];
+            const counts = data.reduce((acc, row) => {
+                const key = row[catCol] || 'N/A';
+                acc[key] = (acc[key] || 0) + 1;
+                return acc;
+            }, {});
+
+            // Get top 15 categories for the bar chart
+            const sortedCounts = Object.entries(counts).sort(([,a],[,b]) => b-a).slice(0, 15);
+
+            config = {
+                type: 'bar',
+                data: {
+                    labels: sortedCounts.map(item => item[0]),
+                    datasets: [{
+                        label: `Count of ${catCol}`,
+                        data: sortedCounts.map(item => item[1]),
+                        backgroundColor: 'rgba(244, 114, 182, 0.6)', // pink-400
+                        borderColor: '#f472b6',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        title: { display: true, text: `Top 15 Counts for ${catCol}`, font: { size: 18 } },
+                        legend: { display: false } // Hide legend for single dataset
+                    },
+                    scales: { y: { beginAtZero: true, title: { display: true, text: 'Count' } } }
+                }
+            };
+        } else {
+            config.options.plugins.title.text = 'Simple Bar Chart (Requires a categorical column)';
+        }
+        charts.simpleBar = new Chart(ctx, config);
+    }
+
+    function getPlaceholderConfig(title) {
+        return {
+            type: 'bar',
+            data: { labels: [''], datasets: [{ data: [] }] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: { display: true, text: title, font: { size: 18 } },
+                    legend: { display: false },
+                    tooltip: { enabled: false }
+                },
+                scales: {
+                    x: { display: false },
+                    y: { display: false }
+                },
+                animation: false
+            }
+        };
+    }
+
+    function destroyCharts() {
+        for (const key in charts) {
+            if (charts[key].destroy) {
+                charts[key].destroy();
+            }
+        }
+        charts = {};
+    }
+    
+    function resetView() {
+        destroyCharts();
+        dashboard.classList.add('hidden');
+        uploadContainer.classList.remove('hidden');
+        fileInput.value = ''; // Reset file input
+        hideLoading(); // Ensure loading indicator is hidden on reset
+        errorMessage.textContent = '';
+    }
+});
+</script>
+
+</body>
+</html>
